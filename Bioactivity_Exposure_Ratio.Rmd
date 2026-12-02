@@ -1,0 +1,285 @@
+---
+title: "Plastic additives BER"
+author: "Jalal Bayar"
+date: "2026-11-23"
+output: html_document
+editor_options: 
+  chunk_output_type: console
+---
+
+```{r}
+
+library(httk)
+
+library(dplyr)
+execute.vignette <- FALSE
+library(readxl)
+library(ggplot2)
+getwd()
+
+library(ctxR)
+library(data.table)
+
+```
+
+```{r}
+## Loading plastic additives dtxsids. I have download dtxsids from the comptox batch search through jason plastic additives cas numbers
+dtxsids <- read.csv("~/PhD/chapter1/Raw/plastic_additives_dtxsids.csv")
+
+```
+
+
+```{r}
+#Checkking if tehre are any dubs
+length(unique(dtxsids$DTXSID)) == nrow(dtxsids)
+
+any(duplicated(dtxsids$DTXSID))
+
+sum(duplicated(dtxsids$DTXSID))
+
+dups <- dtxsids[dtxsids$DTXSID %in% dtxsids$DTXSID[duplicated(dtxsids$DTXSID)], ] # There are 6 dublicates, but they have the same preferred Name
+
+```
+
+```{r}
+# remove the dubs and convert dtxsids to character for the bioactivity data
+dtxsids <- dtxsids %>%
+  pull(DTXSID) %>%
+  as.character() %>%
+  trimws() %>%
+  unique()
+
+
+length(dtxsids)
+
+```
+
+
+```{r}
+## My ctxR API key
+register_ctx_api_key(
+  key = "1cb04e58-2dc5-41e7-8b33-5fe1e128744d",
+  write = TRUE
+)
+
+
+```
+
+
+
+```{r}
+
+## Code to download data for all the dtxsids with batches of 25 each
+# Split into batches of 25
+batches <- split(
+  dtxsids,
+  ceiling(seq_along(dtxsids) / 25)
+)
+
+# Create folder
+dir.create("bioactivity_batches", showWarnings = FALSE)
+
+# Download all batches
+for (i in seq_along(batches)) {
+
+  file <- paste0("bioactivity_batches/batch_", i, ".rds")
+
+  if (file.exists(file)) next
+
+  cat("Downloading batch", i, "of", length(batches), "\n")
+
+  tryCatch({
+
+    result <- get_bioactivity_details_batch(
+      DTXSID = batches[[i]],
+      rate_limit = 0.2
+    )
+
+    saveRDS(result, file)
+
+  }, error = function(e) {
+    message("Batch ", i, " failed: ", conditionMessage(e))
+  })
+}
+
+
+```
+
+```{r}
+##Merge and convert to csv
+files <- list.files(
+  "bioactivity_batches",
+  pattern = "\\.rds$",
+  full.names = TRUE
+)
+
+bioactivity_all <- rbindlist(
+  unlist(lapply(files, readRDS), recursive = FALSE),
+  fill = TRUE
+)
+
+View(bioactivity_all)
+
+```
+
+
+```{r}
+##saving the final file
+write.csv(
+  bioactivity_all,
+  "plastic_additives_bioactivity.csv",
+  row.names = FALSE
+)
+
+```
+
+
+
+## LOAD bioactivity data
+```{r}
+
+bioactivity_all <- read.csv("~/plastic_additives_bioactivity.csv")
+length(unique(bioactivity_all$dtxsid)) #1038 chemical has bioactivity data
+length(unique(bioactivity_all$aeid)) #1378 unique assays
+
+
+```
+
+
+
+```{r}
+## First download all assay data
+#download all assays and add it to my additive bioactiivty dataset
+all_assays <- get_all_assays()
+
+# Merge it with bioactivity plastic additive dataset
+bioacc_add_assay <- merge(bioactivity_all, all_assays, column = "aeid")
+
+
+length(unique(bioacc_add_assay$assayName)) # the assayName are ~700 but aeid are ~1500. It means one single assay could have multiple endpoints, i.e. up or down regulation so that is why aeid are more than assayName
+
+```
+
+
+```{r}
+## SUBSET FOR KIDNEY in Human cell lines
+human <- bioacc_add_assay %>%
+  filter(organism == "human")
+
+```
+
+
+```{r}
+## filter based on tissue type
+
+human_kid <- human %>%
+  filter(tissue == "kidney")
+
+human_liv <- human %>%
+  filter(tissue == "liver")
+
+human_hea <- human %>%
+  filter(tissue == "heart")
+
+human_neu <- human %>%
+  filter(tissue == "neural")
+
+human_bre <- human %>%
+  filter(tissue == "breast")
+
+human_vas <- human %>%
+  filter(tissue == "vascular")
+
+human_bra <- human %>%
+  filter(tissue == "brain")
+
+human_ski <- human %>%
+  filter(tissue == "skin")
+
+human_lun <- human %>%
+  filter(tissue == "lung")
+
+```
+
+
+```{r}
+### Total number of individual chemicals in each tissue
+print(paste("No. of unique chemicals in brain human cell line:", length(unique(human_bra$dtxsid))))
+print(paste("No. of unique chemicals in breast human cell line:", length(unique(human_bre$dtxsid))))
+print(paste("No. of unique chemicals in heart human cell line:", length(unique(human_hea$dtxsid))))
+print(paste("No. of unique chemicals in kidney human cell line:", length(unique(human_kid$dtxsid))))
+print(paste("No. of unique chemicals in liver human cell line:", length(unique(human_liv$dtxsid))))
+print(paste("No. of unique chemicals in lung human cell line:", length(unique(human_lun$dtxsid))))
+print(paste("No. of unique chemicals in neural human cell line:", length(unique(human_neu$dtxsid))))
+print(paste("No. of unique chemicals in skin human cell line:", length(unique(human_ski$dtxsid))))
+print(paste("No. of unique chemicals in vascular human cell line:", length(unique(human_vas$dtxsid))))
+
+
+```
+
+
+```{r}
+
+print(paste("Unique endpoints in brain human cell line:", (unique(human_bra$intendedTargetFamily))))
+print(paste("Unique endpoints in breast human cell line:", (unique(human_bre$intendedTargetFamily))))
+print(paste("Unique endpoints in heart human cell line:", (unique(human_hea$intendedTargetFamily))))
+print(paste("Unique endpoints in kidney human cell line:", (unique(human_kid$intendedTargetFamily))))
+print(paste("Unique endpoints in liver human cell line:", (unique(human_liv$intendedTargetFamily))))
+print(paste("Unique endpoints in lung human cell line:", (unique(human_lun$intendedTargetFamily))))
+print(paste("Unique endpoints in neural human cell line:", (unique(human_neu$intendedTargetFamily))))
+print(paste("Unique endpoints in skin human cell line:", (unique(human_ski$intendedTargetFamily))))
+print(paste("Unique endpoints in vascular human cell line:", (unique(human_vas$intendedTargetFamily))))
+
+
+```
+
+
+```{r}
+
+human_ski_end <- human_ski %>%
+  filter(intendedTargetFamily == "cell cycle")
+
+human_liv_end <- human_liv %>%
+  filter(intendedTargetFamily == "cell cycle")
+
+human_liv_apop <- human_liv %>%
+  filter(intendedTargetFamily == "apoptosis")
+
+human_liv_mito <- human_liv %>%
+  filter(intendedTargetFamily == "mitochondria")
+
+human_liv_cyp <- human_liv %>%
+  filter(intendedTargetFamily == "cyp")
+
+```
+
+
+##Only kidney cell line
+```{r}
+
+unique(human_kid$intendedTargetFamily)
+
+
+```
+
+
+
+## R Markdown
+
+This is an R Markdown document. Markdown is a simple formatting syntax for authoring HTML, PDF, and MS Word documents. For more details on using R Markdown see <http://rmarkdown.rstudio.com>.
+
+When you click the **Knit** button a document will be generated that includes both content as well as the output of any embedded R code chunks within the document. You can embed an R code chunk like this:
+
+```{r cars}
+summary(cars)
+```
+
+## Including Plots
+
+You can also embed plots, for example:
+
+```{r pressure, echo=FALSE}
+plot(pressure)
+```
+
+Note that the `echo = FALSE` parameter was added to the code chunk to prevent printing of the R code that generated the plot.
