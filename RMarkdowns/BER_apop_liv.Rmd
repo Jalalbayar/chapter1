@@ -1,0 +1,320 @@
+---
+title: "BER apop"
+author: "Jalal Bayar"
+date: "2026-12-03"
+output: html_document
+editor_options: 
+  chunk_output_type: console
+---
+
+```{r}
+
+knitr::opts_chunk$set(collapse = TRUE, comment = '#>')
+options(rmarkdown.html_vignette.check_title = FALSE)
+
+```
+
+
+```{r}
+library(httk)
+
+library(dplyr)
+execute.vignette <- FALSE
+library(readxl)
+library(ggplot2)
+getwd()
+
+library(ctxR)
+library(data.table)
+
+```
+
+
+#### START ANALYSIS FOR ALL THE FOUR CATEGORIES WITHIN LIVER 
+```{r}
+
+apop <- read.csv("~/PhD/chapter1/Processed/human_liv_apop.csv")
+
+```
+
+
+
+```{r}
+
+#to filter for only chemicals that have the httk data
+apop_httk <- subset(apop, dtxsid %in% get_cheminfo(
+         info="DTXSID",
+         suppress.messages=TRUE))
+
+```
+
+
+## there are 144 chemicals in httk
+
+```{r}
+set.seed(1234)
+
+apop_httk <- apop_httk[, c("chnm",
+              "dtxsid",
+              "spid",
+              "hitc",
+              "modl",
+              "aeid",
+              "ac50",
+              "ac10",
+              "acc")]
+# reduce precision to decrease space:
+cols <- c("ac50", "ac10", "acc")
+for (this.col in cols)
+  apop_httk[, this.col] = signif(apop_httk[, this.col], 3)
+
+```
+
+```{r}
+
+colnames(apop_httk)[colnames(apop_httk) == "dtxsid"] <- "DTXSID"
+
+#save(apop_httk,file="Processed/ivive-toxcast_apop.Rdata",version=2)
+## I saved the file which has the data for IVIVE in the httk package
+```
+
+
+## ac50 indicates the log10 uM concentration at which the chemical caused 50% activity. Each chemical might have multiple assay for which there is a hit. Each chemical may have been run multiple times -replicates, so that there may be multiple samples from the same chemical for the same assy. Different samples are indicated by the column spid. For a “hit”, the “AC50” indicates the 50% activation concentration from the best curve-fit, “AC10” indicates the concentration estimated to cause 10%, and “ACC” is the “activity concentration at cutoff” are which is the concentration that first causes statistically significant activity
+
+
+```{r}
+
+
+## to find the concentration of interest
+apop_httk_toxcast <- NULL
+for (this.id in unique(apop_httk$DTXSID))
+{
+  this.subset <- subset(apop_httk, DTXSID == this.id)
+  these.hits <- subset(this.subset, hitc>=0.9) #the hitc column now use multiple model, not just 0 inactive and 1 as active.
+  if (dim(these.hits)[1]>0){
+      this.row <- data.frame(Compound=as.character(this.subset[1,"chnm"]),
+                         DTXSID=this.id,
+                         Total.Assays = dim(this.subset)[1],
+                         Unique.Assays = length(unique(this.subset$aeid)),
+                         Total.Hits = dim(these.hits)[1],
+                         Unique.Hits = length(unique(these.hits$aeid)),
+                         Low.AC50 = signif(min(these.hits$ac50),3),
+                         Low.AC10 = signif(min(these.hits$ac10),3),
+                         Low.ACC = signif(min(these.hits$acc, na.rm=TRUE),3),
+                         Q10.AC50 = signif(quantile(these.hits$ac50,probs=0.1),3),
+                         Q10.AC10 = signif(quantile(these.hits$ac10,probs=0.1),3),
+                         Q10.ACC = signif(quantile(these.hits$acc,probs=0.1, na.rm=TRUE),3),
+                         Med.AC50 = signif(median(these.hits$ac50),3),
+                         Med.AC10 = signif(median(these.hits$ac10),3),
+                         Med.ACC = signif(median(these.hits$acc, na.rm=TRUE),3),
+                         Q90.AC50 = signif(quantile(these.hits$ac50,probs=0.9),3),
+                         Q90.AC10 = signif(quantile(these.hits$ac10,probs=0.9),3),
+                         Q90.ACC = signif(quantile(these.hits$acc,probs=0.9, na.rm=TRUE),3)
+                         )
+    apop_httk_toxcast <- rbind(apop_httk_toxcast, this.row)
+  }
+}
+
+```
+
+
+
+##finding Css for our 19 chemicals in vitro and in silico
+
+```{r}
+
+#load_honda2025()
+#load_sipes2017()
+#load_pradeep2020()
+#load_dawson2021()
+
+```
+
+
+```{r}
+
+for (this.id in unique(apop_httk_toxcast$DTXSID))
+{
+# get_cheminfo() gives a list of all the CAS numbers for which HTTK will work:
+  if (this.id %in% get_cheminfo(info="dtxsid", suppress.messages=TRUE))
+  {
+# Set a random number generator seed so that the Monte Carlo will always give
+# the same random sequence:
+    set.seed(12345)
+    apop_httk_toxcast[apop_httk_toxcast$DTXSID==this.id,"Css"] <- 
+      calc_mc_css(dtxsid=this.id,
+                  output.units="uM",
+                  suppress.messages=TRUE)
+    apop_httk_toxcast[apop_httk_toxcast$DTXSID==this.id,"Css.Type"] <- "in vitro"
+  }
+}
+
+```
+
+
+
+
+```{r}
+## Only run this code if there is missing in vitro Css concentrations
+
+# for (this.id in unique(toxcast.table$DTXSID))
+# {
+#   if (this.id %in% get_cheminfo(info="dtxsid", suppress.messages=TRUE) &
+#     is.na(toxcast.table[toxcast.table$DTXSID==this.id,"Css"]))
+#   {
+# # Set a random number generator seed so that the Monte Carlo will always give
+# # the same random sequence:
+#     set.seed(12345)
+#     toxcast.table[toxcast.table$DTXSID==this.id,"Css"] <- 
+#       calc_mc_css(dtxsid=this.id,
+#                   output.units="uM",
+#                   samples=NSAMP,
+#                   suppress.messages=TRUE)
+#     toxcast.table[toxcast.table$DTXSID==this.id,"Css.Type"] <- "in silico"
+#   }
+# }
+
+```
+
+
+
+## Reverse Dosimetry in IVIVE extrapolation
+```{r}
+
+apop_httk_toxcast$EquivDose <- signif(10^apop_httk_toxcast$Q10.AC50 / apop_httk_toxcast$Css,
+                                  3)
+
+```
+
+
+#SEEM
+```{r}
+
+SEEM <- read.csv("~/PhD/chapter1/Raw/SupTable-all.chem.preds-2018-11-28.txt",stringsAsFactors=F)
+
+```
+
+
+```{r}
+## select only chemicals of interest
+seem_apop <- as.data.frame(subset(SEEM, 
+                              dsstox_substance_id %in% apop_httk_toxcast$DTXSID))
+for (this.col in 4:36) 
+  seem_apop[,this.col] <- signif(seem_apop[,this.col],4)
+#save(seem_apop, file="Processed/introtoivive-seem_apop.Rdata",version=2)
+
+```
+
+
+```{r}
+## merge dataframes
+apop_httk_toxcast <- merge(apop_httk_toxcast,
+                       seem_apop[,c(
+                         "dsstox_substance_id",
+                         "seem3",
+                         "seem3.l95",
+                         "seem3.u95",
+                         "Pathway",
+                         "AD")],
+                       by.x="DTXSID",
+                       by.y="dsstox_substance_id",
+                       all.x = TRUE)
+
+```
+
+
+```{r}
+
+#calculate BER
+apop_httk_toxcast$BER <- signif(apop_httk_toxcast$EquivDose/apop_httk_toxcast$seem3.u95, 3)
+
+```
+
+```{r}
+## order BER and convert compound to factor
+apop_httk_toxcast <- apop_httk_toxcast[order(apop_httk_toxcast$BER),]
+
+apop_httk_toxcast$Compound <- factor(apop_httk_toxcast$Compound,
+                                    levels=apop_httk_toxcast$Compound)
+
+```
+
+
+
+```{r}
+
+BER_plot_apop <- ggplot(data=apop_httk_toxcast) +
+  geom_segment(aes(x=Compound,
+                   xend=Compound,
+                   y=(10^Q10.AC50)/Css,
+                   yend=(10^Q90.AC50)/Css),
+               size=1,
+               color="red",
+               alpha=0.5) + 
+  geom_segment(aes(x=Compound,
+                   xend=Compound,
+                   y=seem3.l95,
+                   yend=seem3.u95),
+               size=1,
+               color="blue",
+               alpha=0.5) +   
+  geom_point(aes(x=Compound,y=(10^Med.AC50)/Css),shape=3,color="red") +
+  geom_point(aes(x=Compound,y=seem3),shape=3,color="blue") +
+  theme_bw() +
+  theme(axis.title.x = element_text(size=8)) + 
+  theme(axis.title.y = element_text(size=8)) + 
+  scale_y_log10() + 
+  theme(axis.text.x = element_text(
+    face = "bold", 
+    hjust = 1, 
+    vjust = 1, 
+    size = 4, 
+    angle = 45)) +
+  ylab("Bioactive Dose & Exposure\nmg/kg BW/day") + 
+  xlab("Chemicals Ranked By BER")
+
+BER_plot_apop <- BER_plot_apop + ggtitle("Apoptosis")
+
+print(BER_plot_apop)
+
+
+
+
+```
+
+
+```{r}
+
+## save the file
+# 
+# ggsave(
+#  filename = "Plots/BER_apop.png",
+#  plot = BER_plot_apop,
+#  width = 8,
+#  height = 6,
+#  units = "in",
+# dpi = 300
+# )
+
+
+```
+
+## R Markdown
+
+This is an R Markdown document. Markdown is a simple formatting syntax for authoring HTML, PDF, and MS Word documents. For more details on using R Markdown see <http://rmarkdown.rstudio.com>.
+
+When you click the **Knit** button a document will be generated that includes both content as well as the output of any embedded R code chunks within the document. You can embed an R code chunk like this:
+
+```{r cars}
+summary(cars)
+```
+
+## Including Plots
+
+You can also embed plots, for example:
+
+```{r pressure, echo=FALSE}
+plot(pressure)
+```
+
+Note that the `echo = FALSE` parameter was added to the code chunk to prevent printing of the R code that generated the plot.
